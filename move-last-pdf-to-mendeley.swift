@@ -30,9 +30,16 @@ do {
   let mendeleyDirectory = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/Mendeley Desktop/Downloaded")
 
-  let downloads = try FileManager.default.contentsOfDirectory(at: downloadsDirectory, includingPropertiesForKeys: [.addedToDirectoryDateKey], options: .skipsHiddenFiles)
+  let downloads = try FileManager.default.contentsOfDirectory(at: downloadsDirectory, includingPropertiesForKeys: [.addedToDirectoryDateKey, .isRegularFileKey], options: .skipsHiddenFiles)
 
-  let pdfs = downloads.filter { $0.pathExtension.lowercased() == "pdf" }
+  // Only regular files (no folders/packages) with a .pdf extension that really are PDFs ("%PDF" header)
+  let pdfs = downloads.filter { url in
+    guard url.pathExtension.lowercased() == "pdf",
+          (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+          let handle = try? FileHandle(forReadingFrom: url) else { return false }
+    defer { try? handle.close() }
+    return handle.readData(ofLength: 4) == Data("%PDF".utf8)
+  }
 
   guard let lastPDF = pdfs.sorted(by: { $0.addedToDirectoryDate > $1.addedToDirectoryDate }).first else {
     failure("No PDF files found in Downloads")
